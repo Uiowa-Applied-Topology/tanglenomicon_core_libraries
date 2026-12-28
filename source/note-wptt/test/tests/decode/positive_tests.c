@@ -10,6 +10,7 @@ static void test_decode_positive_tangle_1(void);
 static void test_decode_positive_tangle_2(void);
 static void test_decode_positive_tangle_3(void);
 static void test_decode_positive_tangle_4(void);
+static void test_decode_positive_tangle_5(void);
 
 /**
  * \brief
@@ -23,6 +24,7 @@ void test_decode_positive(void)
     RUN_TEST(test_decode_positive_tangle_2);
     RUN_TEST(test_decode_positive_tangle_3);
     RUN_TEST(test_decode_positive_tangle_4);
+    RUN_TEST(test_decode_positive_tangle_5);
 }
 
 /****************************** Test 1 Data ***********************************/
@@ -558,6 +560,48 @@ static void test_decode_positive_tangle_4(void)
                             &P_1,
                             NULL,
                             NOTE_WPTT_V4_LABEL_Z,
+                            };
+    /* clang-format on */
+
+    retval = note_wptt_decode(string, &note_wptt);
+    TEST_ASSERT_EQUAL(NOTE_DEFS_DECODE_SUCCESS, retval);
+    TEST_ASSERT_EQUAL(true, test_util_trees_equal(&note_wptt, &note_wptt_valid));
+}
+
+/****************************** Test 5 Data ***********************************/
+
+/*
+ * - A tree that needs every node of the buffer.
+ */
+
+/**
+ * \brief
+ * \param
+ */
+static void test_decode_positive_tangle_5(void)
+{
+    uint8_t retval = -1;
+
+    /* clang-format off */
+    char string[] = "i[0]";
+    struct note_wptt_node_t  note_wptt_node[1] = {{{NULL}}};
+    note_wptt_node_buffer_t buffer = {note_wptt_node, 1, 0};
+    note_wptt_t note_wptt = {
+                                NULL,
+                                &buffer,
+                                NOTE_WPTT_V4_LABEL_UNINIT};
+
+    note_wptt_node_t S_0 = {
+                            {NULL},
+                            {0},
+                            0,
+                            0,
+                            NOTE_WPTT_ORDER_FORWARD};
+
+    note_wptt_t note_wptt_valid = {
+                            &S_0,
+                            NULL,
+                            NOTE_WPTT_V4_LABEL_I,
                             };
     /* clang-format on */
 

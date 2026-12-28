@@ -369,6 +369,7 @@ stateDiagram-v2
 >   - A tree with an essential vertex.
 >   - A tree with a vertex that has ring number.
 >   - A tree with a vertex with more than one weight.
+>   - A tree that needs every node of the buffer.
 >
 > **Expected Output:**
 >
@@ -388,6 +389,14 @@ stateDiagram-v2
 >   - An unexpected character is in the string.
 >   - The string has more weights than possible.
 >   - An empty string.
+>   - A stick with more weights than there are nodes in the buffer.
+>   - A stick with more weights than possible.
+>   - A vertex with more children than possible.
+>   - A closing delimiter without an opening one.
+>   - A weight outside of a vertex.
+>   - A minus sign without a number.
+>
+> A valid string with a node buffer that has no unused nodes.
 >
 > **Expected Output:**
 >
