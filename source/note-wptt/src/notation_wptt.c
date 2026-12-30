@@ -183,7 +183,8 @@ uint8_t note_wptt_decode(char *str, note_wptt_t *wptt)
     {
         retval = NOTE_STATUS_BLDR(NOTE_DEFS_DECODE_FAIL, NOTE_WPTT_DECODE_NULL_DEST);
     }
-    else if ((NULL == wptt->node_buffer->buffer) || (0 == wptt->node_buffer->size))
+    else if ((NULL == wptt->node_buffer->buffer) ||
+             (wptt->node_buffer->size <= wptt->node_buffer->idx))
     {
         retval = NOTE_STATUS_BLDR(NOTE_DEFS_DECODE_FAIL, NOTE_WPTT_DECODE_BUFFER_ERROR);
     }
@@ -442,7 +443,13 @@ STATIC_INLINE_UINT8 note_wptt_decode_opn_b_handler(char **str)
     while ((']' != (*str)[0]) && ('\0' != (*str)[0]) &&
            (NOTE_DEFS_DECODE_SUCCESS == retval))
     {
-        if ((('0' <= (*str)[0]) && ((*str)[0] <= '9')) || ((*str)[0] == '-'))
+        /*Check that we don't have more weights than a stick can have.*/
+        if (UTIL_TANG_DEFS_MAX_CROSSINGNUM <= num_of_weights)
+        {
+            retval |= NOTE_STATUS_BLDR(
+                NOTE_DEFS_DECODE_FAIL, NOTE_WPTT_DECODE_OVRUNDR_ERROR);
+        }
+        else if ((('0' <= (*str)[0]) && ((*str)[0] <= '9')) || ((*str)[0] == '-'))
         {
             weights[num_of_weights] = strtol(*str, str, NOTE_WPTT_INT_BASE);
             num_of_weights++;
@@ -463,7 +470,7 @@ STATIC_INLINE_UINT8 note_wptt_decode_opn_b_handler(char **str)
         size_t  i;
         uint8_t pre_stick_stack_len = wptt_stack_len;
         (*str)++;
-        for (i = 1; i < num_of_weights; i++)
+        for (i = 1; (i < num_of_weights) && (NOTE_DEFS_DECODE_SUCCESS == retval); i++)
         {
             retval |= note_wptt_decode_push_node();
             retval |= note_wptt_decode_add_child();
@@ -471,8 +478,11 @@ STATIC_INLINE_UINT8 note_wptt_decode_opn_b_handler(char **str)
             {
                 weights[num_of_weights - i] *= -1;
             }
-            wptt_node_stack[wptt_stack_len - 1]->weights[1u] =
-                weights[num_of_weights - i];
+            if (NOTE_DEFS_DECODE_SUCCESS == retval)
+            {
+                wptt_node_stack[wptt_stack_len - 1]->weights[1u] =
+                    weights[num_of_weights - i];
+            }
         }
         if (0 == num_of_weights % 2)
         {
@@ -480,8 +490,11 @@ STATIC_INLINE_UINT8 note_wptt_decode_opn_b_handler(char **str)
         }
         retval |= note_wptt_decode_push_node();
         retval |= note_wptt_decode_add_child();
-        wptt_node_stack[wptt_stack_len - 1]->weights[0] = weights[0];
-        wptt_stack_len = pre_stick_stack_len;
+        if (NOTE_DEFS_DECODE_SUCCESS == retval)
+        {
+            wptt_node_stack[wptt_stack_len - 1]->weights[0] = weights[0];
+            wptt_stack_len = pre_stick_stack_len;
+        }
     }
     else
     {
@@ -537,8 +550,17 @@ STATIC_INLINE_UINT8 note_wptt_decode_cls_handler(char **str)
 {
     uint8_t retval = NOTE_DEFS_DECODE_SUCCESS;
 
-    wptt_stack_len--;
-    (*str)++;
+    /*Check that there is an open node to close.*/
+    if (0 < wptt_stack_len)
+    {
+        wptt_stack_len--;
+        (*str)++;
+    }
+    else
+    {
+        retval |= NOTE_STATUS_BLDR(
+            NOTE_DEFS_DECODE_FAIL, NOTE_WPTT_DECODE_BAD_STR);
+    }
     return retval;
 }
 
@@ -550,15 +572,32 @@ STATIC_INLINE_UINT8 note_wptt_decode_cls_handler(char **str)
  */
 STATIC_INLINE_UINT8 note_wptt_decode_weight_handler(char **str)
 {
-    uint8_t           retval        = NOTE_DEFS_DECODE_SUCCESS;
-    note_wptt_node_t *active_node_p = wptt_node_stack[wptt_stack_len - 1];
+    uint8_t     retval = NOTE_DEFS_DECODE_SUCCESS;
+    const char *start  = *str;
 
-    active_node_p->weights[active_node_p->number_of_children] = strtol(
-        *str, str, NOTE_WPTT_INT_BASE);
-    if (' ' == (*str)[0])
+    /*Check that there is an open node to put the weight on.*/
+    if (0 == wptt_stack_len)
     {
-        retval |= NOTE_STATUS_BLDR(NOTE_DEFS_DECODE_FAIL,
-                                   NOTE_WPTT_DECODE_OVRUNDR_ERROR | NOTE_WPTT_DECODE_BAD_STR);
+        retval |= NOTE_STATUS_BLDR(
+            NOTE_DEFS_DECODE_FAIL, NOTE_WPTT_DECODE_BAD_STR);
+    }
+    else
+    {
+        note_wptt_node_t *active_node_p = wptt_node_stack[wptt_stack_len - 1];
+
+        active_node_p->weights[active_node_p->number_of_children] = strtol(
+            *str, str, NOTE_WPTT_INT_BASE);
+        if (' ' == (*str)[0])
+        {
+            retval |= NOTE_STATUS_BLDR(NOTE_DEFS_DECODE_FAIL,
+                                       NOTE_WPTT_DECODE_OVRUNDR_ERROR | NOTE_WPTT_DECODE_BAD_STR);
+        }
+        else if (start == *str)
+        {
+            /*A '-' without a number. The string would never advance.*/
+            retval |= NOTE_STATUS_BLDR(
+                NOTE_DEFS_DECODE_FAIL, NOTE_WPTT_DECODE_BAD_STR);
+        }
     }
     return retval;
 }
@@ -573,8 +612,8 @@ STATIC_INLINE_UINT8 note_wptt_decode_push_node(void)
     uint8_t retval = NOTE_STATUS_BLDR(NOTE_DEFS_ENCODE_FAIL, NOTE_WPTT_DECODE_OVRUNDR_ERROR);
 
     /* Check that we don't have a buffer overflow*/
-    if ((decode_buffer->idx) + 1 < (decode_buffer->size) &&
-        (wptt_stack_len + 1 < NOTE_WPTT_STACK_SIZE))
+    if ((decode_buffer->idx < decode_buffer->size) &&
+        (wptt_stack_len < NOTE_WPTT_STACK_SIZE))
     {
         size_t            i;
         note_wptt_node_t *new_node = &decode_buffer->buffer[decode_buffer->idx];
@@ -614,20 +653,28 @@ STATIC_INLINE_UINT8 note_wptt_decode_add_child(void)
     uint8_t retval = NOTE_STATUS_BLDR(
         NOTE_DEFS_ENCODE_FAIL, NOTE_WPTT_DECODE_OVRUNDR_ERROR);
 
-    /*Check if there is open space on the stack*/
-    if ((0 < wptt_stack_len) && (wptt_stack_len < NOTE_WPTT_STACK_SIZE))
+    /*Check if there is a node on the stack*/
+    if (0 < wptt_stack_len)
     {
-        retval = NOTE_DEFS_DECODE_SUCCESS;
-
         /*Check if the active node is the root*/
-        if (1 < wptt_stack_len)
+        if (1 == wptt_stack_len)
+        {
+            retval = NOTE_DEFS_DECODE_SUCCESS;
+        }
+        else
         {
             note_wptt_node_t *active_node_p = wptt_node_stack[wptt_stack_len - 2];
 
-            /*Add child to active node*/
-            active_node_p->children[active_node_p->number_of_children] =
-                wptt_node_stack[wptt_stack_len - 1];
-            active_node_p->number_of_children++;
+            /*Check that the active node has room for another child*/
+            if (active_node_p->number_of_children < NOTE_WPTT_DECODE_MAX_CHILDREN)
+            {
+                retval = NOTE_DEFS_DECODE_SUCCESS;
+
+                /*Add child to active node*/
+                active_node_p->children[active_node_p->number_of_children] =
+                    wptt_node_stack[wptt_stack_len - 1];
+                active_node_p->number_of_children++;
+            }
         }
     }
     return retval;
@@ -901,7 +948,8 @@ STATIC_INLINE_UINT8 note_wptt_encode_complete_active_node(const note_wptt_node_t
     uint8_t retval = NOTE_DEFS_ENCODE_SUCCESS;
 
     /*Insert final weight*/
-    if (0 != active_node_p->weights[ordered_child_idx])
+    if ((ordered_child_idx < NOTE_WPTT_DECODE_MAX_WEIGHTS) &&
+        (0 != active_node_p->weights[ordered_child_idx]))
     {
         retval |= note_wptt_encode_insert_space(str_p,
                                                 buffer_start_p,
